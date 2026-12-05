@@ -1,10 +1,21 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#   "mcp>=2.0.0",
+#   "httpx>=0.27.0",
+# ]
+# ///
 """GitHub Code Search MCP Server — 提供 GitHub 代码搜索、读取、下载与 grep 工具"""
 
+import argparse
 import asyncio
 import base64
 import os
 import re
 import time
+import tomllib
+from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
 
@@ -12,26 +23,55 @@ import httpx
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
+_DEFAULTS: dict = {
+    "token": "",
+    "host": "0.0.0.0",
+    "port": 8000,
+    "max_retries": 3,
+    "timeout": 20,
+    "download_root": "/tmp/github-mcp",
+}
 
-def _env_int(name: str, default: int, minimum: int = 1) -> int:
-    """读取整数环境变量；非法值回退默认值，并保证不低于 minimum。"""
-    raw = os.getenv(name)
-    if raw is None or raw.strip() == "":
-        return default
+
+def _config_path() -> Path:
+    """配置文件路径由 --config 参数指定。"""
+    parser = argparse.ArgumentParser(description="GitHub MCP Server")
+    parser.add_argument("--config", type=Path, required=True, help="TOML 配置文件路径")
+    return parser.parse_args().config.expanduser()
+
+
+def _load_config(path: Path) -> dict:
+    """读取 TOML 配置；文件缺失或损坏时使用默认值。"""
+    data = dict(_DEFAULTS)
     try:
-        return max(minimum, int(raw))
-    except ValueError:
-        print(f"[github-mcp] 环境变量 {name}={raw!r} 不是整数，使用默认值 {default}", flush=True)
-        return default
+        with path.open("rb") as f:
+            data.update(tomllib.load(f))
+    except FileNotFoundError:
+        print(f"[github-mcp] 未找到配置文件 {path}，使用默认值", flush=True)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        print(f"[github-mcp] 读取配置失败 {path}: {e}，使用默认值", flush=True)
+    try:
+        data["port"] = max(1, min(int(data["port"]), 65535))
+        data["max_retries"] = max(1, int(data["max_retries"]))
+        data["timeout"] = max(1, int(data["timeout"]))
+    except (TypeError, ValueError) as e:
+        print(f"[github-mcp] 配置数值无效: {e}，使用默认值", flush=True)
+        data = dict(_DEFAULTS)
+    root = Path(str(data["download_root"])).expanduser()
+    if not root.is_absolute():
+        root = Path.home() / root
+    data["download_root"] = str(root)
+    return data
 
 
+CONFIG = _load_config(_config_path())
+TOKEN = str(CONFIG["token"])
 API_BASE = "https://api.github.com"
 RAW_BASE = "https://raw.githubusercontent.com"
-TOKEN = os.getenv("GITHUB_TOKEN", "")
 MAX_LINES = 2000
-MAX_RETRIES = _env_int("MAX_RETRIES", 3)
-TIMEOUT = _env_int("TIMEOUT", 20)
-DOWNLOAD_ROOT = os.getenv("DOWNLOAD_ROOT", "/tmp/github-mcp")
+MAX_RETRIES = int(CONFIG["max_retries"])
+TIMEOUT = int(CONFIG["timeout"])
+DOWNLOAD_ROOT = str(CONFIG["download_root"])
 RATE_LIMIT_MAX_WAIT = 120.0  # 单次限流等待上限（秒）
 READ_MAX_BYTES = 20 * 1024 * 1024
 GREP_MAX_BYTES = 10 * 1024 * 1024
@@ -738,12 +778,17 @@ async def read_code(
 
 
 def _dest_path(repo: str, path: str) -> str:
-    """拼出本地保存路径：<DOWNLOAD_ROOT>/<owner>/<repo>/<仓库内路径>"""
+    """拼出并校验下载路径，确保落在下载根目录内。"""
     parts = repo.split("/")
-    if len(parts) != 2 or not all(parts):
+    if len(parts) != 2 or any(not part or part in (".", "..") for part in parts):
         raise ValueError(f"仓库名格式错误（{repo}），应为 owner/name")
-    # 去掉前导 /，否则 os.path.join 会丢弃下载根目录
-    return os.path.normpath(os.path.join(DOWNLOAD_ROOT, *parts, path.lstrip("/")))
+    root = os.path.realpath(os.path.expanduser(DOWNLOAD_ROOT))
+    if root == os.path.sep:
+        raise ValueError("下载根目录不能是 /")
+    dest = os.path.realpath(os.path.join(root, *parts, path.lstrip("/")))
+    if dest == root or os.path.commonpath([root, dest]) != root:
+        raise ValueError(f"非法文件路径（{path}），越出下载目录")
+    return dest
 
 
 @mcp.tool(structured_output=False)
@@ -754,7 +799,7 @@ async def download(
 ) -> str:
     """下载 GitHub 仓库中的文件到本地磁盘。
 
-    保存路径为 <DOWNLOAD_ROOT>/<owner>/<repo>/<仓库内路径>，默认根目录
+    保存到本地下载目录下的 <owner>/<repo>/<仓库内路径>，默认根目录
     /tmp/github-mcp。按原始字节写入，支持二进制文件。"""
     try:
         dest = _dest_path(repo, path)
@@ -771,8 +816,9 @@ async def download(
         return f"下载失败: {_transport_error(e)}"
 
     try:
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest, "wb") as f:
+        os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
             f.write(data)
     except OSError as e:
         return f"下载失败: 写入文件出错 ({type(e).__name__}: {e})"
@@ -847,6 +893,8 @@ async def grep(
 
 
 if __name__ == "__main__":
-    host = os.getenv("HOST", "0.0.0.0")
-    port = int(os.getenv("PORT", "8000"))
-    mcp.run(transport="streamable-http", host=host, port=port)
+    mcp.run(
+        transport="streamable-http",
+        host=str(CONFIG["host"]),
+        port=int(CONFIG["port"]),
+    )

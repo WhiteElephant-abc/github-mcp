@@ -1,0 +1,16 @@
+# GitHub MCP Server 配置示例
+# 复制到任意位置，启动时用 --config 指定。
+
+# 必须：GitHub 只读 token（code search 必须认证）
+token = "ghp_xxx"
+
+# 监听地址与端口（可选）
+# host = "0.0.0.0"
+# port = 8000
+
+# 请求重试次数与超时（秒，可选）
+# max_retries = 3
+# timeout = 20
+
+# download 工具保存根目录（可选）
+# download_root = "/tmp/github-mcp"
