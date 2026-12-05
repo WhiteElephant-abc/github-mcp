@@ -816,9 +816,8 @@ async def download(
         return f"下载失败: {_transport_error(e)}"
 
     try:
-        os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
-        fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "wb") as f:
             f.write(data)
     except OSError as e:
         return f"下载失败: 写入文件出错 ({type(e).__name__}: {e})"
