@@ -65,10 +65,20 @@ systemctl --user restart github-mcp
 
 ## 接入
 
-MCP 端点：
+MCP 端点（端口由配置中的 `port` 决定）：
 
 ```
 http://localhost:8000/mcp
+```
+
+Claude Code：
+
+```bash
+# 全局生效，所有项目可用
+claude mcp add --scope user --transport http github-mcp http://localhost:8000/mcp
+
+# 仅当前项目生效
+claude mcp add --transport http github-mcp http://localhost:8000/mcp
 ```
 
 ## 说明
