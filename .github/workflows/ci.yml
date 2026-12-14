@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    name: Vet, Test & Build
+    name: Vet & Test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -48,13 +48,9 @@ jobs:
       - name: Test
         run: go test -race -count=1 -cover ./...
 
-      - name: Build
-        run: |
-          make build
-          ./bin/github-mcp --version
-
-  cross-compile:
-    name: Cross-compile (${{ matrix.goos }}/${{ matrix.goarch }})
+  build:
+    name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: test
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -69,6 +65,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -81,4 +79,22 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-        run: go build -trimpath -o /dev/null ./cmd/github-mcp
+        run: |
+          VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo "${GITHUB_SHA::7}")
+          OUT="dist/github-mcp-${GOOS}-${GOARCH}"
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "${OUT}" ./cmd/github-mcp
+          (cd dist && sha256sum "github-mcp-${GOOS}-${GOARCH}" > "github-mcp-${GOOS}-${GOARCH}.sha256")
+          if [ "${GOOS}" = "linux" ] && [ "${GOARCH}" = "amd64" ]; then
+            "./${OUT}" --version
+          fi
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: github-mcp-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            dist/github-mcp-${{ matrix.goos }}-${{ matrix.goarch }}
+            dist/github-mcp-${{ matrix.goos }}-${{ matrix.goarch }}.sha256
+          retention-days: 14
+          if-no-files-found: error
