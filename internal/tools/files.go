@@ -15,11 +15,11 @@ import (
 )
 
 const (
-	readMaxBytes  int64 = 20 * 1024 * 1024
-	readMaxLines        = 2000
-	grepMaxBytes  int64 = 10 * 1024 * 1024
-	grepMaxLimit        = 200
-	grepTimeout         = 10 * time.Second
+	readMaxBytes int64 = 20 * 1024 * 1024
+	readMaxLines       = 2000
+	grepMaxBytes int64 = 10 * 1024 * 1024
+	grepMaxLimit       = 200
+	grepTimeout        = 10 * time.Second
 )
 
 type readCodeInput struct {
