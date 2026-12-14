@@ -1,16 +1,17 @@
 # GitHub MCP Server 配置示例
-# 复制到任意位置，启动时用 --config 指定。
+# 复制到任意位置，启动时通过 --config 指定；未配置的字段将使用默认值。
+# 代理通过标准环境变量 HTTPS_PROXY / HTTP_PROXY / NO_PROXY 控制。
 
-# 必须：GitHub 只读 token（code search 必须认证）
+# GitHub 只读 token（留空时自动回退读取环境变量 GITHUB_TOKEN；search_code 必须认证）
 token = "ghp_xxx"
 
-# 监听地址与端口（可选）
+# 监听地址与端口（默认 0.0.0.0:8000；MCP 端点为 /mcp，健康检查为 /healthz）
 # host = "0.0.0.0"
 # port = 8000
 
-# 请求重试次数与超时（秒，可选）
+# 网络错误 / 503 / 限流的最大重试次数，以及单次 API 请求超时（秒；raw 大文件自动放大至至少 60 秒）
 # max_retries = 3
 # timeout = 20
 
-# download 工具保存根目录（可选）
+# download 工具保存根目录（支持 ~ 展开，相对路径基于用户主目录解析，不能为 /）
 # download_root = "/tmp/github-mcp"

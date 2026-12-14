@@ -75,16 +75,6 @@ systemctl --user restart github-mcp
 - MCP 端点：`http://localhost:8000/mcp`
 - 健康检查：`http://localhost:8000/healthz`
 
-Claude Code：
-
-```bash
-# 全局生效，所有项目可用
-claude mcp add --scope user --transport http github-mcp http://localhost:8000/mcp
-
-# 仅当前项目生效
-claude mcp add --transport http github-mcp http://localhost:8000/mcp
-```
-
 ## 说明
 
 - GitHub code search 仅索引仓库的**默认分支**，且**不索引归档仓库**；读取、浏览、grep 与下载类工具不受限制，并在检测到归档仓库时自动附带活跃替代仓库线索。
